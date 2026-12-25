@@ -782,7 +782,11 @@ export class ArtifactRepository {
       hardenDatabaseFiles(this.db.filename);
       return parsed;
     } catch (error) {
-      removeUnreferencedEvidence(this.db, [input.screenshotPath, input.consolePath, compiledPath]);
+      removeUnreferencedEvidence(
+        this.db,
+        [input.screenshotPath, input.consolePath, compiledPath],
+        this.options.evidenceRoot,
+      );
       throw asStoreError(error);
     }
   }

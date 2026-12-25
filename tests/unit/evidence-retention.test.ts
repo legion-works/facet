@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import {
   enforceEvidenceRetention,
   ensureRunEvidenceDirectory,
+  removeUnreferencedEvidence,
 } from "../../src/service/store/evidence-retention";
 
 const roots: string[] = [];
@@ -76,6 +77,39 @@ describe("evidence retention", () => {
     expect(existsSync(screenshot)).toBe(false);
     expect(existsSync(consolePath)).toBe(false);
     expect(existsSync(compiledPath)).toBe(false);
+  });
+
+  const unreferenced = { query: () => ({ all: () => [], get: () => null }) };
+
+  test("removes the folders of the last run and keeps the empty evidence root", () => {
+    const outer = mkdtempSync(join(tmpdir(), "facet-evidence-"));
+    roots.push(outer);
+    const root = join(outer, "evidence");
+    const { screenshotPath } = ensureRunEvidenceDirectory({
+      evidenceRoot: root,
+      artifactId: "artifact",
+      revisionSha: "sha",
+      runId: "run",
+    });
+    writeFileSync(screenshotPath, "pixels");
+    removeUnreferencedEvidence(unreferenced as never, [screenshotPath], root);
+    expect(existsSync(join(root, "artifact"))).toBe(false);
+    expect(existsSync(root)).toBe(true);
+  });
+
+  test("keeps the empty folder of a file outside the evidence root", () => {
+    const outer = mkdtempSync(join(tmpdir(), "facet-evidence-"));
+    roots.push(outer);
+    const root = join(outer, "evidence");
+    const elsewhere = join(outer, "elsewhere");
+    mkdirSync(elsewhere);
+    const compiledPath = join(elsewhere, "compiled.js");
+    for (const evidenceRoot of [root, undefined]) {
+      writeFileSync(compiledPath, "derived");
+      removeUnreferencedEvidence(unreferenced as never, [compiledPath], evidenceRoot);
+      expect(existsSync(compiledPath)).toBe(false);
+      expect(existsSync(elsewhere)).toBe(true);
+    }
   });
 
   test("does not evict retained rows or runs within the limit", () => {

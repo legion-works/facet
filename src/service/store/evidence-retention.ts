@@ -27,8 +27,8 @@
  * implementation. A fix in one place lands in both.
  */
 
-import { existsSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, rmdirSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join, relative } from "node:path";
 
 import type { Database } from "bun:sqlite";
 
@@ -52,6 +52,7 @@ export interface EnforceRetentionOptions {
 export function removeUnreferencedEvidence(
   db: Database,
   paths: readonly (string | null | undefined)[],
+  evidenceRoot: string | undefined,
 ): void {
   const candidates = [...new Set(paths.filter((path): path is string => path != null))];
   if (candidates.length === 0) return;
@@ -75,7 +76,7 @@ export function removeUnreferencedEvidence(
             : "SELECT 1 FROM render_runs WHERE screenshot_path = ? OR console_path = ? LIMIT 1",
         )
         .get(...(hasCompiledPath ? [path, path, path] : [path, path]));
-      if (referenced === null || referenced === undefined) unlinkEvidenceFiles(path, null);
+      if (referenced === null || referenced === undefined) unlinkEvidenceFile(path, evidenceRoot);
     }
   };
   const transaction = (
@@ -132,11 +133,11 @@ export function enforceEvidenceRetention(options: EnforceRetentionOptions): void
     for (const row of evictable) {
       const evict = (): void => {
         options.db.query("DELETE FROM render_runs WHERE id = ?").run(row.id);
-        removeUnreferencedEvidence(options.db, [
-          row.screenshot_path,
-          row.console_path,
-          row.compiled_path,
-        ]);
+        removeUnreferencedEvidence(
+          options.db,
+          [row.screenshot_path, row.console_path, row.compiled_path],
+          options.evidenceRoot,
+        );
       };
       const transaction = (
         options.db as unknown as { transaction?: (fn: () => void) => { immediate: () => void } }
@@ -200,29 +201,27 @@ export function ensureEvidenceRoot(directory: string): void {
   ensureOwnerOnlyDirectory(directory);
 }
 
-function unlinkEvidenceFiles(
-  screenshotPath: string | null,
-  consolePath: string | null,
-  compiledPath: string | null = null,
-): void {
-  for (const path of [screenshotPath, consolePath, compiledPath]) {
-    if (path === null) continue;
-    unlinkIfExists(path);
-    // Walk up parent directories that became empty after the unlink.
-    let parent = dirname(path);
-    while (parent.length > 1) {
-      try {
-        const stat = statSync(parent);
-        if (!stat.isDirectory()) break;
-        const entries = (require("node:fs") as typeof import("node:fs")).readdirSync(parent);
-        if (entries.length > 0) break;
-        rmSync(parent, { recursive: true, force: true });
-      } catch {
-        break;
-      }
-      parent = dirname(parent);
+function unlinkEvidenceFile(path: string, evidenceRoot: string | undefined): void {
+  unlinkIfExists(path);
+  if (evidenceRoot === undefined) return;
+  // Walk up parent directories that became empty after the unlink. The
+  // evidence root and each directory outside it stay.
+  let parent = dirname(path);
+  while (isBelow(evidenceRoot, parent)) {
+    try {
+      // rmdir refuses a directory with entries, so the files of a
+      // concurrent run are safe.
+      rmdirSync(parent);
+    } catch {
+      break;
     }
+    parent = dirname(parent);
   }
+}
+
+function isBelow(root: string, path: string): boolean {
+  const inside = relative(root, path);
+  return inside.length > 0 && !isAbsolute(inside) && inside !== ".." && !inside.startsWith("../");
 }
 
 function unlinkIfExists(path: string): void {
