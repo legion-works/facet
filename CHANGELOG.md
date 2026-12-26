@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.10.6](https://github.com/legion-works/facet/compare/v1.10.5...v1.10.6) (2026-12-26)
+
+
+### Bug Fixes
+
+* accept --artifact-id on facet export ([99d8efd](https://github.com/legion-works/facet/commit/99d8efdcbbf1adb80dcafd030791d07f7ca611df)), closes [#63](https://github.com/legion-works/facet/issues/63)
+* stop a Tier 0 worker that uses too much memory ([82dfe05](https://github.com/legion-works/facet/commit/82dfe052e091afb1c77855901ec691572f21723f))
+* stop the evidence clean-up at the evidence root ([c6fcf91](https://github.com/legion-works/facet/commit/c6fcf914903b4dbe80cd8a5944c09bdc05ead509))
+
 ## [1.10.5](https://github.com/legion-works/facet/compare/v1.10.4...v1.10.5) (2026-09-26)
 
 
