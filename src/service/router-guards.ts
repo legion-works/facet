@@ -234,6 +234,7 @@ export function statusFor(error: FacetError): number {
     case "tier0_protocol_error":
     case "tier0_worker_died":
     case "tier0_output_cap":
+    case "tier0_memory_cap":
       return 422;
     default:
       return 500;

@@ -30,12 +30,12 @@ export const TIER0_OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
 /** Maximum NDJSON request line accepted by the long-lived Tier 0 worker. */
 export const TIER0_INPUT_CAP_BYTES = 8 * 1024 * 1024;
 
+/** Limit for anonymous and shared resident memory in the worker group, in bytes. */
+export const TIER0_MEMORY_CAP_BYTES = 1024 ** 3;
+
 /**
- * Linux `setrlimit` cap on the worker's resident memory. Enforced via
- * `bash -c 'ulimit -v …; exec "$@"'` inside the netns wrapper so the
- * Bun process inherits the limit on startup. 512 MiB is generous for
- * `marked`/`mermaid`/`vega-lite` `compile()` on the 5 MiB source cap;
- * a hostile artifact that allocates past this cap is killed by SIGKILL
- * and surfaced as `tier0_worker_died`.
+ * RLIMIT_DATA limits private writable memory between samples. It includes Bun's reservations.
+ * These reservations do not use physical memory until Bun writes to them.
+ * The largest measured VmData was 10,490,256 KiB for `interactive-delayed.tsx`.
  */
-export const TIER0_MEMORY_CAP_BYTES = 512 * 1024 * 1024;
+export const TIER0_DATA_LIMIT_BYTES = 24 * 1024 ** 3;

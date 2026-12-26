@@ -4,6 +4,20 @@ The tiered validation contract every read-back response is bound to.
 Covers the `RenderStatus` taxonomy, what evidence each tier persists,
 the retention policy, and the revision-binding guarantee.
 
+## Tier 0 worker memory
+
+On Linux, Facet samples the Tier 0 worker group at 50 ms intervals through `/proc`.
+It adds anonymous and shared resident memory for the worker and its children.
+The sum can count the same shared page for more than one process.
+When a sample is more than 1 GiB, Facet stops the process group and records
+`tier0_memory_cap`. The next request can start a new worker.
+
+The worker group can use more than 1 GiB between samples. Each process also
+has a 24 GiB `RLIMIT_DATA` limit. This limit includes private
+writable address space that Bun reserves without using physical memory. On
+Linux without `/proc`, only this data limit applies. On other systems, Facet
+does not limit the memory of the worker.
+
 ## Tier taxonomy
 
 `RenderStatus` is the closed enum the verifier assigns to one run. The

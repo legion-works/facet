@@ -14,6 +14,7 @@
  *   - `tier0_unavailable`     — unshare / userns not available.
  *   - `tier0_timeout`         — wall-clock budget exceeded.
  *   - `tier0_output_cap`      — stdout exceeded the byte cap.
+ *   - `tier0_memory_cap`      — worker group used more than the resident memory limit.
  *   - `tier0_worker_died`     — worker exited via signal.
  *   - `tier0_protocol_error`  — non-JSON, schema mismatch, or extra
  *                               trailing bytes.
@@ -48,6 +49,8 @@ import {
   resolveTier0Isolation,
   spawnDirectWorker,
   spawnNetnsWorker,
+  terminateTier0Worker,
+  watchTier0Memory,
 } from "../sandbox/netns";
 
 export { resolveTier0Isolation } from "../sandbox/netns";
@@ -287,7 +290,7 @@ function createRunner(level: InsecureLevel, options: RunnerOptions): Tier0Runner
     stderrBuffer = Buffer.alloc(0);
     if (!kill) return;
     try {
-      target.kill("SIGKILL");
+      terminateTier0Worker(target);
     } catch {
       // The worker may have exited between protocol failure and teardown.
     }
@@ -389,6 +392,7 @@ function createRunner(level: InsecureLevel, options: RunnerOptions): Tier0Runner
     started.once("exit", (code, signal) => {
       failWorker(started, workerDiedError(code, signal, stderrBuffer), false);
     });
+    watchTier0Memory(started, (error) => failWorker(started, error, true));
     return started;
   }
 

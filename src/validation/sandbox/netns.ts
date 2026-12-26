@@ -22,19 +22,16 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { statSync } from "node:fs";
 
-import { TIER0_MEMORY_CAP_BYTES } from "./limits";
+import { TIER0_DATA_LIMIT_BYTES } from "./limits";
+import { watchProcessGroupMemory } from "./memory-watch";
 import { InsecureLevelSchema } from "../../shared/contracts/validation";
+import type { FacetError } from "../../shared/errors/facet-error";
 
-/**
- * The unshare wrapper. The shell fragment applies `ulimit -v` (RLIMIT_AS)
- * so the worker cannot grow past `TIER0_MEMORY_CAP_BYTES` regardless of
- * what library code inside it does, then `exec`s `unshare` so the
- * `unshare` PID is reused and signals reach the inner process.
- *
- * `--` terminates unshare's own option parsing so a worker argv
- * beginning with `-` cannot be mistaken for a wrapper flag.
- */
-const MEMORY_LIMIT_PREFIX = ["ulimit -v", TIER0_MEMORY_CAP_BYTES, "; "].join(" ");
+// The shell uses KiB for `ulimit -d`. A value in bytes sets a limit 1024 times too large.
+// macOS refuses this limit, and the worker must start there without it.
+const MEMORY_LIMIT_PREFIX =
+  process.platform === "linux" ? `ulimit -d ${TIER0_DATA_LIMIT_BYTES / 1024} && ` : "";
+const workerGroups = new WeakSet<ChildProcess>();
 
 // Acceptance-only seams let the proof exercise both branches on one host.
 const FORCE_UNAVAILABLE_ENV = "FACET_TIER0_FORCE_NETNS_UNAVAILABLE";
@@ -115,9 +112,8 @@ export function resolveUnsharePath(): string {
  *
  * The returned `ChildProcess` has STDIN, STDOUT, and STDERR piped so
  * the parent can stream the input payload and parse the bounded
- * result. Memory cap and netns are applied by the wrapper command;
- * wall-clock + output cap are enforced by the parent runner on top of
- * the returned streams.
+ * result. The wrapper sets the data limit and network namespace.
+ * The runner checks resident memory, wall-clock time, and output size.
  *
  * The caller keeps STDIN open for the worker's bounded NDJSON protocol
  * and closes it only when tearing down the worker pool.
@@ -129,6 +125,21 @@ export function spawnNetnsWorker(args: readonly string[]): ChildProcess {
 /** Spawn the same capped worker without the network namespace boundary. */
 export function spawnDirectWorker(args: readonly string[]): ChildProcess {
   return spawnWorker(args, false);
+}
+
+export function watchTier0Memory(
+  worker: ChildProcess,
+  onFailure: (error: FacetError) => void,
+): void {
+  if (workerGroups.has(worker)) watchProcessGroupMemory(worker, onFailure);
+}
+
+export function terminateTier0Worker(worker: ChildProcess): void {
+  if (workerGroups.has(worker) && worker.pid !== undefined) {
+    process.kill(-worker.pid, "SIGKILL");
+  } else {
+    worker.kill("SIGKILL");
+  }
 }
 
 /** Select the Tier 0 isolation boundary for the configured insecure level. */
@@ -150,12 +161,11 @@ function spawnWorker(args: readonly string[], useNetns: boolean): ChildProcess {
     !useNetns && process.env[DIRECT_EXEC_MARKER_ENV] !== undefined
       ? `: > ${quoteShell(process.env[DIRECT_EXEC_MARKER_ENV]!)}`
       : "";
-  const shellCommand = `${MEMORY_LIMIT_PREFIX}${marker.length > 0 ? `${marker}; ` : ""}exec ${isolation}${tail}`;
-  return spawn("/bin/sh", ["-c", shellCommand], {
+  const shellCommand = `${MEMORY_LIMIT_PREFIX}${marker.length > 0 ? `${marker} && ` : ""}exec ${isolation}${tail}`;
+  const child = spawn("/bin/sh", ["-c", shellCommand], {
     stdio: ["pipe", "pipe", "pipe"],
-    // Detach from the parent's controlling terminal so SIGINT to the
-    // parent does not cascade into the worker.
-    detached: false,
+    // Use an isolated process group to stop the worker and its children together.
+    detached: true,
     env: {
       ...process.env,
       // Force a deterministic locale so worker diagnostics don't pull
@@ -163,6 +173,8 @@ function spawnWorker(args: readonly string[], useNetns: boolean): ChildProcess {
       LC_ALL: "C.UTF-8",
     },
   });
+  workerGroups.add(child);
+  return child;
 }
 
 /**

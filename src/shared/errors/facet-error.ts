@@ -41,6 +41,7 @@ export const FacetErrorCodes = {
   tier0_protocol_error: true,
   tier0_worker_died: true,
   tier0_output_cap: true,
+  tier0_memory_cap: true,
   tier0_unavailable: true,
   tsx_ast_denied: true,
   tsx_compile_error: true,
